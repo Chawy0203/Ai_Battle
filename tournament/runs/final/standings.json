@@ -1,0 +1,130 @@
+{
+  "rows": [
+    {
+      "rank": 1,
+      "tied_with_above": false,
+      "name": "GPT",
+      "anchor": false,
+      "overall": 346,
+      "ci": [
+        295,
+        396
+      ],
+      "duel": 323,
+      "ffa": 382,
+      "duel_score": 72.2,
+      "ffa_avg_place": {
+        "3": 1.51,
+        "4": 1.57
+      },
+      "ffa_wins": 221,
+      "games": 728,
+      "kills": 564,
+      "self_kills": 45,
+      "missed_ticks": 0,
+      "crashes": 0,
+      "avg_ms": 2.6
+    },
+    {
+      "rank": 2,
+      "tied_with_above": false,
+      "name": "Gemini",
+      "anchor": false,
+      "overall": 283,
+      "ci": [
+        232,
+        328
+      ],
+      "duel": 265,
+      "ffa": 310,
+      "duel_score": 63.4,
+      "ffa_avg_place": {
+        "3": 1.58,
+        "4": 2.12
+      },
+      "ffa_wins": 152,
+      "games": 728,
+      "kills": 450,
+      "self_kills": 17,
+      "missed_ticks": 0,
+      "crashes": 0,
+      "avg_ms": 3.8
+    },
+    {
+      "rank": 3,
+      "tied_with_above": false,
+      "name": "Claude",
+      "anchor": false,
+      "overall": 200,
+      "ci": [
+        151,
+        239
+      ],
+      "duel": 192,
+      "ffa": 211,
+      "duel_score": 51.6,
+      "ffa_avg_place": {
+        "3": 2.01,
+        "4": 2.45
+      },
+      "ffa_wins": 78,
+      "games": 728,
+      "kills": 457,
+      "self_kills": 68,
+      "missed_ticks": 0,
+      "crashes": 0,
+      "avg_ms": 4.5
+    },
+    {
+      "rank": 4,
+      "tied_with_above": false,
+      "name": "DeepSeek",
+      "anchor": false,
+      "overall": 144,
+      "ci": [
+        105,
+        179
+      ],
+      "duel": 126,
+      "ffa": 170,
+      "duel_score": 40.8,
+      "ffa_avg_place": {
+        "3": 2.16,
+        "4": 2.67
+      },
+      "ffa_wins": 81,
+      "games": 728,
+      "kills": 481,
+      "self_kills": 129,
+      "missed_ticks": 0,
+      "crashes": 0,
+      "avg_ms": 1.7
+    },
+    {
+      "rank": 4,
+      "tied_with_above": false,
+      "name": "Baseline",
+      "anchor": true,
+      "overall": 0,
+      "ci": [
+        0,
+        0
+      ],
+      "duel": 0,
+      "ffa": 0,
+      "duel_score": 22.0,
+      "ffa_avg_place": {
+        "3": 2.64,
+        "4": 3.42
+      },
+      "ffa_wins": 15,
+      "games": 728,
+      "kills": 286,
+      "self_kills": 94,
+      "missed_ticks": 0,
+      "crashes": 0,
+      "avg_ms": 0.8
+    }
+  ],
+  "anchor": "Baseline"
+}

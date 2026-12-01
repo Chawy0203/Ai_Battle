@@ -1,0 +1,13 @@
+{
+  "duel_maps": 40,
+  "ffa_maps": 12,
+  "ffa_sizes": [3, 4],
+  "seed_base": 20260000,
+  "entries": [
+    {"name": "Baseline", "path": "baseline", "anchor": true},
+    {"name": "GPT", "path": "../bots/gpt.py"},
+    {"name": "Claude", "path": "../bots/claude.py"},
+    {"name": "DeepSeek", "path": "../bots/deepseek.py"},
+    {"name": "Gemini", "path": "../bots/gemini.py"}
+  ]
+}

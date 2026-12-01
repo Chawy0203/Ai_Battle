@@ -1,0 +1,36 @@
+{
+  "entries": [
+    {
+      "name": "Baseline",
+      "path": "C:\\Users\\Administrator\\Program\\ricochet-rumble\\workspace\\bots\\baseline.py",
+      "anchor": true
+    },
+    {
+      "name": "Claude",
+      "path": "C:\\Users\\Administrator\\Program\\ricochet-rumble\\bots\\claude.py",
+      "anchor": false
+    },
+    {
+      "name": "GPT",
+      "path": "C:\\Users\\Administrator\\Program\\ricochet-rumble\\bots\\gpt.py",
+      "anchor": false
+    },
+    {
+      "name": "DeepSeek",
+      "path": "C:\\Users\\Administrator\\Program\\ricochet-rumble\\bots\\deepseek.py",
+      "anchor": false
+    },
+    {
+      "name": "Gemini",
+      "path": "C:\\Users\\Administrator\\Program\\ricochet-rumble\\bots\\gemini.py",
+      "anchor": false
+    }
+  ],
+  "duel_maps": 40,
+  "ffa_maps": 12,
+  "seed_base": 20260000,
+  "ffa_sizes": [
+    3,
+    4
+  ]
+}

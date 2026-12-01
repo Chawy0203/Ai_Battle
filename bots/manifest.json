@@ -1,0 +1,42 @@
+{
+  "Claude": {
+    "file": "claude.py",
+    "sha256": "da99b900d9e98d7c2c6d72d10eda09fbe04c0550e95cada9a664ee85487dc9ce",
+    "sealed_at": "2026-11-28 20:07:18",
+    "source": "C:\\Users\\Administrator\\RR-contest\\claude\\workspace\\submission\\bot.py",
+    "notes": {
+      "file": "claude_NOTES.md",
+      "sha256": "e3fc349d134742ce8ee6e48cd36b6ef96416693924b71b25851d9c70d24b274c"
+    }
+  },
+  "GPT": {
+    "file": "gpt.py",
+    "sha256": "14c2425ba245d906415073309e8b9cdde52b141c509bf546b6eab7478c6dca93",
+    "sealed_at": "2026-11-28 22:19:12",
+    "source": "C:\\Users\\Administrator\\RR-contest\\gpt\\workspace\\submission\\bot.py",
+    "notes": {
+      "file": "gpt_NOTES.md",
+      "sha256": "9209438eefebf30f7a80148244840ebbdf58ae928933abf786acc98b0acf036c"
+    }
+  },
+  "DeepSeek": {
+    "file": "deepseek.py",
+    "sha256": "ca0eaa6acb384fa6fa9985647a480bc7e2fe036bffaa794e40302f5942a3ea19",
+    "sealed_at": "2026-11-29 17:13:24",
+    "source": "C:\\Users\\Administrator\\RR-contest\\deepseek\\workspace\\submission\\bot.py",
+    "notes": {
+      "file": "deepseek_NOTES.md",
+      "sha256": "802ef5566cace31888d78d28cdfba27ad7d676f742715d2a4e54ed6074b23db9"
+    }
+  },
+  "Gemini": {
+    "file": "gemini.py",
+    "sha256": "213f68e9868501fdd73ef30a5f4487473e804821660b3538e1ec696cb88c4746",
+    "sealed_at": "2026-11-30 17:59:57",
+    "source": "C:\\Users\\Administrator\\RR-contest\\gemini\\workspace\\submission\\bot.py",
+    "notes": {
+      "file": "gemini_NOTES.md",
+      "sha256": "62052fef7ed4d9f0855b5a206ef7a35ac86570fa146e543bc7ed657dc1f2a619"
+    }
+  }
+}

@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ricochet Rumble replay</title>
+<style>
+  :root { --bg:#12141c; --panel:#1b1f2b; --ink:#eef0f6; --muted:#9aa3b8; --accent:#ffcc4d; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  #wrap { display:flex; flex-direction:column; height:100%; }
+  #stage { flex:1; display:flex; align-items:center; justify-content:center; min-height:0; position:relative; }
+  canvas { max-width:100%; max-height:100%; aspect-ratio:16/9; background:#12141c; }
+  #bar { display:flex; gap:8px; align-items:center; padding:8px 12px; background:var(--panel); flex-wrap:wrap; }
+  #bar button, #bar select, #bar label.btn { background:#2a3042; color:var(--ink); border:1px solid #3a4258;
+    border-radius:6px; padding:6px 10px; font-size:14px; cursor:pointer; }
+  #bar button:hover { background:#343b52; }
+  #bar button.on { background:#4b5675; border-color:#8090b8; }
+  #seek { flex:1; min-width:200px; }
+  #time { font-variant-numeric: tabular-nums; min-width:120px; color:var(--muted); font-size:14px; }
+  #help { color:var(--muted); font-size:12px; }
+  #drop { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
+    color:var(--muted); font-size:20px; pointer-events:none; }
+  body.clean #bar { display:none; }
+  #rec { position:absolute; top:12px; right:12px; display:none; background:rgba(200,30,30,0.92); color:#fff;
+    padding:8px 14px; border-radius:8px; font-size:15px; font-weight:600; z-index:5; pointer-events:none; }
+  #rec.on, #rec.note { display:block; }
+  #rec.note { background:rgba(30,120,60,0.92); }
+  input[type=file] { display:none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage"><canvas id="cv" width="1920" height="1080"></canvas><div id="drop"></div><div id="rec"></div></div>
+  <div id="bar">
+    <button id="bPlay" title="Space">Play</button>
+    <button id="bPrev" title="[">&#9198; event</button>
+    <button id="bNext" title="]">event &#9197;</button>
+    <select id="speed" title="1-5">
+      <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
+      <option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
+    </select>
+    <input id="seek" type="range" min="0" max="0" step="0.01" value="0">
+    <span id="time">0.00 s</span>
+    <button id="bThoughts" class="on" title="T">Thoughts</button>
+    <button id="bSlow" class="on" title="S">Slow-mo kills</button>
+    <button id="bRec" title="R">Record video</button>
+    <label class="btn">Open replay<input id="file" type="file" accept=".json,.gz"></label>
+    <span id="help">Space play &middot; &larr;/&rarr; step &middot; [ ] events &middot; T thoughts &middot; C clean &middot; R record from the start (R again to stop)</span>
+  </div>
+</div>
+<script id="replay-data" type="application/json">null</script>
+<script>
+"use strict";
+const COLORS = ["#ef5b45", "#3d8bfd", "#36c27a", "#a46cf5"];
+const DARK = ["#a93524", "#1f5fc4", "#208552", "#6c3fc0"];
+const ITEM_COLORS = { scatter: "#f59e0b", laser: "#d946ef", mine: "#64748b" };
+const ITEM_LABEL = { scatter: "SCATTER", laser: "LASER", mine: "MINE" };
+const W = 1920, H = 1080, SIDE = 500, PAD = 44;
+
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+let R = null;          // replay
+let geo = null;        // layout
+let pre = null;        // precomputed per-frame info
+let pos = 0;           // playhead in frames (float)
+let playing = false, speed = 1, thoughts = true, slowmo = true;
+let lastT = null, recorder = null;
+
+// ---------------------------------------------------------------- loading
+function load(rep) {
+  R = rep;
+  document.getElementById("drop").textContent = "";
+  const m = R.maze, half = R.params.WALL_HALF;
+  const rects = [];
+  for (let j = 0; j <= m.h; j++) { let i = 0;
+    while (i < m.w) { if (m.hwalls[j][i]) { const s = i; while (i < m.w && m.hwalls[j][i]) i++;
+      rects.push([s - half, j - half, i + half, j + half]); } else i++; } }
+  for (let i = 0; i <= m.w; i++) { let j = 0;
+    while (j < m.h) { if (m.vwalls[j][i]) { const s = j; while (j < m.h && m.vwalls[j][i]) j++;
+      rects.push([i - half, s - half, i + half, j + half]); } else j++; } }
+  const aw = W - SIDE - 2 * PAD, ah = H - 2 * PAD - 40;
+  const cell = Math.floor(Math.min(aw / m.w, ah / m.h));
+  geo = { rects, cell, ox: PAD + (aw - cell * m.w) / 2, oy: PAD + 40 + (ah - cell * m.h) / 2 };
+  // precompute events, speech and drawings
+  const F = R.frames, n = R.players;
+  pre = { kills: [], fires: [], lasers: [], say: [], draw: [], deathFrame: Array(n).fill(null), eventFrames: [] };
+  const curSay = Array(n).fill(null), curDraw = Array(n).fill(null);
+  for (let fi = 0; fi < F.length; fi++) {
+    const f = F[fi];
+    for (const e of (f.e || [])) {
+      if (e.type === "kill") { pre.kills.push({ fi, ...e }); pre.deathFrame[e.victim] = fi; }
+      if (e.type === "fire") { pre.fires.push({ fi, ...e }); if (e.kind === "laser") pre.lasers.push({ fi, owner: e.tank, path: e.path }); }
+      if (e.type === "explode") pre.kills.push({ fi, type: "boom", x: e.x, y: e.y });
+    }
+    if (f.n) for (const k in f.n) {
+      if (f.n[k].say) curSay[k] = { text: f.n[k].say, fi };
+      if (f.n[k].draw) curDraw[k] = { lines: f.n[k].draw, fi };
+    }
+    pre.say.push(curSay.slice());
+    pre.draw.push(curDraw.slice());
+  }
+  pre.eventFrames = [...new Set(pre.kills.filter(k => k.type === "kill").map(k => k.fi))].sort((a, b) => a - b);
+  const seek = document.getElementById("seek");
+  seek.max = F.length - 1; pos = 0;
+  const hp = new URLSearchParams(location.hash.slice(1));
+  if (hp.has("f")) pos = Math.max(0, Math.min(F.length - 1, +hp.get("f")));
+  if (hp.has("clean")) document.body.classList.add("clean");
+  if (hp.has("nothoughts")) toggle("bThoughts", thoughts = false);
+  seek.value = pos;
+  document.title = "Ricochet Rumble: " + R.names.join(" vs ");
+  draw();
+}
+
+async function loadFile(file) {
+  let text;
+  if (file.name.endsWith(".gz")) {
+    const ds = new DecompressionStream("gzip");
+    text = await new Response(file.stream().pipeThrough(ds)).text();
+  } else text = await file.text();
+  load(JSON.parse(text));
+}
+
+// ---------------------------------------------------------------- helpers
+const X = x => geo.ox + x * geo.cell, Y = y => geo.oy + y * geo.cell;
+function lerpAngle(a, b, t) { let d = ((b - a + 540) % 360) - 180; return a + d * t; }
+function fmtTime(fi) { const s = R.frames[Math.min(R.frames.length - 1, Math.max(0, fi))].t / R.params.TPS;
+  return s.toFixed(2) + " s"; }
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function hash(n) { n = (n ^ 61) ^ (n >>> 16); n = n + (n << 3); n = n ^ (n >>> 4); n = Math.imul(n, 0x27d4eb2d); return ((n ^ (n >>> 15)) >>> 0) / 4294967296; }
+
+// ---------------------------------------------------------------- drawing
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#12141c"; ctx.fillRect(0, 0, W, H);
+  if (!R) return;
+  const F = R.frames, i0 = Math.floor(pos), i1 = Math.min(F.length - 1, i0 + 1), t = pos - i0;
+  const f0 = F[i0], f1 = F[i1], c = geo.cell;
+  drawHeader(i0);
+  // floor
+  ctx.fillStyle = "#efe9dc"; rr(X(0) - 10, Y(0) - 10, R.maze.w * c + 20, R.maze.h * c + 20, 14); ctx.fill();
+  ctx.strokeStyle = "rgba(60,50,30,0.07)"; ctx.lineWidth = 1;
+  for (let i = 1; i < R.maze.w; i++) { ctx.beginPath(); ctx.moveTo(X(i), Y(0)); ctx.lineTo(X(i), Y(R.maze.h)); ctx.stroke(); }
+  for (let j = 1; j < R.maze.h; j++) { ctx.beginPath(); ctx.moveTo(X(0), Y(j)); ctx.lineTo(X(R.maze.w), Y(j)); ctx.stroke(); }
+  // items
+  for (const it of f0.i) drawItem(it[1], it[2], it[3], i0);
+  // mines
+  for (const m of f0.m) drawMine(m, i0);
+  // thought drawings (under the tanks)
+  if (thoughts) for (let k = 0; k < R.players; k++) {
+    const d = pre.draw[i0][k];
+    if (d && i0 - d.fi < 24) drawThoughtLines(d.lines, k, 1 - (i0 - d.fi) / 24);
+  }
+  // tanks
+  for (let k = 0; k < R.players; k++) {
+    const a = f0.k[k], b = f1.k[k];
+    if (!a[3]) continue;
+    const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, h = lerpAngle(a[2], b[2], t);
+    drawTank(k, x, y, h, a[4]);
+  }
+  // wrecks
+  for (let k = 0; k < R.players; k++) {
+    const df = pre.deathFrame[k];
+    if (df !== null && i0 >= df) { const a = F[df - 1] ? F[df - 1].k[k] : F[df].k[k]; drawWreck(k, a[0], a[1], a[2]); }
+  }
+  // bullets
+  const next = new Map(f1.b.map(b => [b[0], b]));
+  for (const b of f0.b) {
+    const nb = next.get(b[0]); let x = b[1], y = b[2];
+    if (nb && Math.abs(nb[1] - x) < 0.3 && Math.abs(nb[2] - y) < 0.3) { x += (nb[1] - x) * t; y += (nb[2] - y) * t; }
+    ctx.fillStyle = b[3] ? "#e07a10" : "#20222b";
+    ctx.beginPath(); ctx.arc(X(x), Y(y), Math.max(3, (b[3] ? 0.032 : 0.042) * c), 0, 7); ctx.fill();
+  }
+  // walls
+  ctx.fillStyle = "#2b2f45";
+  for (const r of geo.rects) { rr(X(r[0]), Y(r[1]), (r[2] - r[0]) * c, (r[3] - r[1]) * c, Math.min(5, 0.03 * c)); ctx.fill(); }
+  // lasers
+  for (const L of pre.lasers) {
+    const age = pos - L.fi; if (age < -0.01 || age > 14) continue;
+    const alpha = Math.max(0, 1 - age / 14);
+    ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round";
+    for (const [w, col] of [[0.16, "rgba(217,70,239," + 0.35 * alpha + ")"], [0.05, "rgba(255,240,255," + alpha + ")"]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = w * c; ctx.beginPath();
+      L.path.forEach((p, q) => q ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // explosions
+  for (const k of pre.kills) {
+    const age = pos - k.fi; if (age < 0 || age > 22) continue;
+    let x, y; if (k.type === "boom") { x = k.x; y = k.y; } else { const a = F[Math.max(0, k.fi - 1)].k[k.victim]; x = a[0]; y = a[1]; }
+    drawBlast(x, y, age, k.type === "boom" ? R.params.MINE_BLAST : 0.45, k.fi);
+  }
+  // speech bubbles
+  if (thoughts) for (let k = 0; k < R.players; k++) {
+    const s = pre.say[i0][k]; const a = f0.k[k];
+    if (s && a[3] && i0 - s.fi < 50) drawBubble(k, a[0], a[1], s.text, Math.min(1, (50 - (i0 - s.fi)) / 10));
+  }
+  drawSide(i0);
+  drawEnd(i0);
+}
+
+function drawHeader(fi) {
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#9aa3b8"; ctx.font = "500 22px Segoe UI, system-ui, sans-serif";
+  const mode = R.players === 2 ? "1 v 1" : R.players + "-player free-for-all";
+  ctx.fillText(mode + "  ·  map " + R.seed, PAD, 46);
+  ctx.textAlign = "right"; ctx.fillStyle = "#eef0f6"; ctx.font = "600 30px Segoe UI, system-ui, sans-serif";
+  ctx.fillText(fmtTime(fi), W - SIDE - PAD + 10, 44); ctx.textAlign = "left";
+}
+
+function drawTank(k, x, y, h, item) {
+  const c = geo.cell, px = X(x), py = Y(y);
+  ctx.save(); ctx.translate(px, py);
+  ctx.fillStyle = "rgba(0,0,0,0.16)"; ctx.beginPath(); ctx.ellipse(3, 5, 0.3 * c, 0.27 * c, 0, 0, 7); ctx.fill();
+  ctx.rotate(h * Math.PI / 180);
+  const L = 0.56 * c, Wd = 0.44 * c;
+  ctx.fillStyle = "#30333f"; rr(-L / 2, -Wd / 2, L, Wd * 0.26, 4); ctx.fill(); rr(-L / 2, Wd / 2 - Wd * 0.26, L, Wd * 0.26, 4); ctx.fill();
+  ctx.fillStyle = COLORS[k]; rr(-L * 0.42, -Wd * 0.36, L * 0.84, Wd * 0.72, 6); ctx.fill();
+  ctx.strokeStyle = DARK[k]; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = DARK[k]; rr(0, -0.035 * c, 0.33 * c, 0.07 * c, 3); ctx.fill();
+  ctx.fillStyle = COLORS[k]; ctx.beginPath(); ctx.arc(0, 0, 0.12 * c, 0, 7); ctx.fill();
+  ctx.strokeStyle = DARK[k]; ctx.stroke();
+  if (item) { ctx.fillStyle = ITEM_COLORS[item]; ctx.beginPath(); ctx.arc(0, 0, 0.055 * c, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+function drawWreck(k, x, y, h) {
+  const c = geo.cell; ctx.save(); ctx.translate(X(x), Y(y)); ctx.rotate(h * Math.PI / 180);
+  ctx.globalAlpha = 0.55; ctx.fillStyle = "#3a3d48"; rr(-0.25 * c, -0.19 * c, 0.5 * c, 0.38 * c, 6); ctx.fill();
+  ctx.fillStyle = DARK[k]; ctx.beginPath(); ctx.arc(0, 0, 0.1 * c, 0, 7); ctx.fill(); ctx.restore();
+}
+
+function drawItem(kind, x, y, fi) {
+  const c = geo.cell, s = 0.36 * c, bob = Math.sin(fi / 6) * 0.02 * c;
+  ctx.save(); ctx.translate(X(x), Y(y) + bob);
+  ctx.fillStyle = "rgba(0,0,0,0.14)"; ctx.beginPath(); ctx.ellipse(0, s * 0.62 - bob, s * 0.5, s * 0.14, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = ITEM_COLORS[kind]; rr(-s / 2, -s / 2, s, s, 0.06 * c); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = Math.max(2, 0.02 * c); ctx.lineCap = "round";
+  if (kind === "scatter") { for (const a of [-0.5, 0, 0.5]) { ctx.beginPath(); ctx.moveTo(-s * 0.28, 0);
+      ctx.lineTo(-s * 0.28 + Math.cos(a) * s * 0.55, Math.sin(a) * s * 0.55); ctx.stroke(); } }
+  else if (kind === "laser") { ctx.beginPath(); ctx.moveTo(-s * 0.3, s * 0.25); ctx.lineTo(-s * 0.02, -s * 0.05);
+    ctx.lineTo(s * 0.05, s * 0.12); ctx.lineTo(s * 0.3, -s * 0.25); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.arc(0, 0, s * 0.17, 0, 7); ctx.stroke();
+    for (let q = 0; q < 6; q++) { const a = q * Math.PI / 3; ctx.beginPath(); ctx.moveTo(Math.cos(a) * s * 0.2, Math.sin(a) * s * 0.2);
+      ctx.lineTo(Math.cos(a) * s * 0.32, Math.sin(a) * s * 0.32); ctx.stroke(); } }
+  ctx.restore();
+}
+
+function drawMine(m, fi) {
+  const c = geo.cell, x = X(m[2]), y = Y(m[3]), armed = m[4];
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = "#2b2f3a"; ctx.beginPath(); ctx.arc(0, 0, 0.11 * c, 0, 7); ctx.fill();
+  ctx.strokeStyle = "#2b2f3a"; ctx.lineWidth = 0.025 * c;
+  for (let q = 0; q < 8; q++) { const a = q * Math.PI / 4; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 0.1 * c, Math.sin(a) * 0.1 * c);
+    ctx.lineTo(Math.cos(a) * 0.15 * c, Math.sin(a) * 0.15 * c); ctx.stroke(); }
+  const on = armed ? (Math.floor(fi / 5) % 2 === 0) : true;
+  ctx.fillStyle = armed ? (on ? "#ff3b30" : "#5a1a16") : COLORS[m[1]];
+  ctx.beginPath(); ctx.arc(0, 0, 0.045 * c, 0, 7); ctx.fill();
+  if (armed) { ctx.strokeStyle = "rgba(255,59,48,0.18)"; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.arc(0, 0, R.params.MINE_TRIGGER * c, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  ctx.restore();
+}
+
+function drawBlast(x, y, age, radius, seed) {
+  const c = geo.cell, p = age / 22, px = X(x), py = Y(y);
+  ctx.save();
+  ctx.fillStyle = "rgba(255,200,80," + (0.55 * (1 - p)) + ")";
+  ctx.beginPath(); ctx.arc(px, py, radius * c * (0.5 + p), 0, 7); ctx.fill();
+  ctx.strokeStyle = "rgba(255,120,40," + (1 - p) + ")"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(px, py, radius * c * (0.3 + 1.1 * p), 0, 7); ctx.stroke();
+  ctx.fillStyle = "rgba(40,40,50," + (1 - p) + ")";
+  for (let q = 0; q < 10; q++) { const a = hash(seed * 31 + q) * 6.283, d = (0.2 + hash(seed * 17 + q) * 0.6) * c * p * 1.4;
+    ctx.fillRect(px + Math.cos(a) * d - 4, py + Math.sin(a) * d - 4, 8, 8); }
+  ctx.restore();
+}
+
+function drawThoughtLines(lines, k, alpha) {
+  ctx.save(); ctx.globalAlpha = Math.max(0, alpha) * 0.9; ctx.strokeStyle = COLORS[k];
+  ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.lineJoin = "round";
+  for (const L of lines) { ctx.beginPath(); L.forEach((p, q) => q ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke();
+    const e = L[L.length - 1]; ctx.setLineDash([]); ctx.beginPath(); ctx.arc(X(e[0]), Y(e[1]), 9, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(X(e[0]) - 14, Y(e[1])); ctx.lineTo(X(e[0]) + 14, Y(e[1]));
+    ctx.moveTo(X(e[0]), Y(e[1]) - 14); ctx.lineTo(X(e[0]), Y(e[1]) + 14); ctx.stroke(); ctx.setLineDash([10, 8]); }
+  ctx.restore();
+}
+
+function drawBubble(k, x, y, text, alpha) {
+  const c = geo.cell; ctx.save(); ctx.globalAlpha = Math.max(0, alpha);
+  ctx.font = "600 22px Segoe UI, system-ui, sans-serif";
+  const w = Math.min(420, ctx.measureText(text).width + 28), h = 40;
+  let bx = X(x) - w / 2, by = Y(y) - 0.42 * c - h - 14;
+  bx = Math.max(geo.ox - 20, Math.min(bx, geo.ox + R.maze.w * c + 20 - w));
+  if (by < geo.oy - 30) by = Y(y) + 0.42 * c + 14;
+  ctx.fillStyle = "rgba(255,255,255,0.96)"; ctx.strokeStyle = COLORS[k]; ctx.lineWidth = 3;
+  rr(bx, by, w, h, 12); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#1d2030"; ctx.textBaseline = "middle";
+  let s = text; while (ctx.measureText(s).width > w - 28 && s.length > 3) s = s.slice(0, -2);
+  if (s !== text) s = s.slice(0, -1) + "…";
+  ctx.fillText(s, bx + 14, by + h / 2 + 1); ctx.restore();
+}
+
+function drawSide(fi) {
+  const x0 = W - SIDE, f = R.frames[fi];
+  ctx.fillStyle = "#1b1f2b"; ctx.fillRect(x0, 0, SIDE, H);
+  ctx.fillStyle = "#9aa3b8"; ctx.font = "600 20px Segoe UI, system-ui, sans-serif"; ctx.textBaseline = "middle";
+  ctx.fillText("CONTESTANTS", x0 + 32, 46);
+  const cardH = R.players === 2 ? 300 : R.players === 3 ? 236 : 220;
+  const sayLines = R.players === 2 ? 4 : R.players === 3 ? 2 : 1;
+  for (let k = 0; k < R.players; k++) {
+    const y = 84 + k * (cardH + 20), a = f.k[k], alive = a[3];
+    ctx.fillStyle = "#242a3a"; rr(x0 + 24, y, SIDE - 48, cardH, 16); ctx.fill();
+    ctx.fillStyle = COLORS[k]; rr(x0 + 24, y, 10, cardH, 5); ctx.fill();
+    ctx.globalAlpha = alive ? 1 : 0.45;
+    ctx.fillStyle = "#eef0f6"; ctx.font = "700 32px Segoe UI, system-ui, sans-serif";
+    let name = R.names[k]; while (ctx.measureText(name).width > SIDE - 150 && name.length > 3) name = name.slice(0, -1);
+    ctx.fillText(name, x0 + 56, y + 40);
+    ctx.font = "600 20px Segoe UI, system-ui, sans-serif";
+    let status = "IN PLAY", col = "#7fd99a";
+    if (!alive) { const kill = pre.kills.find(e => e.type === "kill" && e.victim === k && e.fi <= fi);
+      const by = kill && kill.by !== null ? (kill.by === k ? "own " + kill.cause : R.names[kill.by] + "'s " + kill.cause) : "?";
+      status = "OUT · " + by; col = "#ff8a7a"; }
+    ctx.fillStyle = col; ctx.fillText(status, x0 + 56, y + 80);
+    const kills = pre.kills.filter(e => e.type === "kill" && e.by === k && e.victim !== k && e.fi <= fi).length;
+    ctx.fillStyle = "#cfd5e3"; ctx.fillText("Kills " + kills, x0 + 56, y + 116);
+    const own = f.b.filter(b => b[4] === k && !b[3]).length, ammo = R.params.MAX_BULLETS - own;
+    for (let q = 0; q < R.params.MAX_BULLETS; q++) { ctx.fillStyle = q < ammo ? "#eef0f6" : "#3a4258";
+      ctx.beginPath(); ctx.arc(x0 + 180 + q * 22, y + 116, 7, 0, 7); ctx.fill(); }
+    if (a[4] && alive) { ctx.fillStyle = ITEM_COLORS[a[4]]; rr(x0 + 320, y + 100, 130, 32, 8); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = "700 16px Segoe UI, system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(ITEM_LABEL[a[4]], x0 + 385, y + 117); ctx.textAlign = "left"; }
+    const s = pre.say[fi][k];
+    if (s) { ctx.fillStyle = "#e6e9f2"; ctx.font = "italic 500 22px Segoe UI, system-ui, sans-serif";
+      wrap("“" + s.text + "”", x0 + 56, y + 158, SIDE - 110, 30, sayLines); }
+    ctx.globalAlpha = 1;
+  }
+}
+
+function wrap(text, x, y, maxW, lh, maxLines) {
+  const words = text.split(" "); let line = "", n = 0;
+  for (const w of words) { const t = line ? line + " " + w : w;
+    if (ctx.measureText(t).width > maxW && line) { ctx.fillText(line, x, y + n * lh); n++; line = w; if (n >= maxLines) return; }
+    else line = t; }
+  if (line && n < maxLines) ctx.fillText(line, x, y + n * lh);
+}
+
+function drawEnd(fi) {
+  if (fi < R.frames.length - 1) return;
+  const p = R.result.placement, best = Math.min(...p), win = p.map((v, k) => v === best ? k : -1).filter(k => k >= 0);
+  const text = win.length === 1 ? R.names[win[0]] + " WINS" : "DRAW";
+  const col = win.length === 1 ? COLORS[win[0]] : "#ffcc4d";
+  const cx = geo.ox + R.maze.w * geo.cell / 2, cy = geo.oy + R.maze.h * geo.cell / 2;
+  ctx.save(); ctx.font = "900 84px Segoe UI, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const w = ctx.measureText(text).width + 90;
+  ctx.fillStyle = "#12141c"; rr(cx - w / 2, cy - 70, w, 140, 24); ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.stroke(); ctx.fillStyle = col; ctx.fillText(text, cx, cy + 4); ctx.restore();
+}
+
+// ---------------------------------------------------------------- playback
+function nearKill(p) { for (const fi of pre.eventFrames) if (fi - p > -6 && fi - p < 14) return true; return false; }
+function tick(now) {
+  if (playing && R) {
+    if (lastT !== null) {
+      const dt = (now - lastT) / 1000;
+      const sp = speed * (slowmo && nearKill(pos) ? 0.3 : 1);
+      pos = Math.min(R.frames.length - 1, pos + dt * R.params.TPS * sp);
+      if (pos >= R.frames.length - 1) { setPlaying(false);
+        if (recorder) { const r = recorder; setTimeout(() => { if (r.state !== "inactive") r.stop(); }, 2500); } }
+    }
+    lastT = now;
+    document.getElementById("seek").value = pos;
+  }
+  if (R) { draw(); document.getElementById("time").textContent = fmtTime(Math.floor(pos)) + "  (tick " + R.frames[Math.floor(pos)].t + ")"; }
+  updateRecBadge();
+  requestAnimationFrame(tick);
+}
+function setPlaying(v) {
+  playing = v; lastT = null;
+  if (v && R && pos >= R.frames.length - 1) pos = 0;
+  document.getElementById("bPlay").textContent = v ? "Pause" : "Play";
+}
+function jump(dir) {
+  if (!R) return; const p = Math.floor(pos);
+  const list = pre.eventFrames.map(f => Math.max(0, f - 20));
+  const target = dir > 0 ? list.find(f => f > p) : [...list].reverse().find(f => f < p - 1);
+  if (target !== undefined) { pos = target; setPlaying(false); document.getElementById("seek").value = pos; }
+}
+function toggle(id, v) { document.getElementById(id).classList.toggle("on", v); }
+
+let recStart = 0, noteTimer = null;
+function recBadge(text, kind) {
+  const el = document.getElementById("rec");
+  el.className = kind || ""; el.textContent = text || "";
+}
+function note(text, ms) {
+  recBadge(text, "note"); clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { if (!recorder) recBadge(""); }, ms || 6000);
+}
+function record() {
+  if (!R) return;
+  if (recorder) { if (recorder.state !== "inactive") recorder.stop(); return; }
+  if (!window.MediaRecorder || !cv.captureStream) {
+    alert("This browser cannot record video. Open the page in Chrome or Edge, or use a screen recorder such as OBS."); return; }
+  // WebM first: some Chrome/Edge builds claim MP4 support but record 0 bytes.
+  const types = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4;codecs=avc1", "video/mp4"];
+  const type = types.find(t => MediaRecorder.isTypeSupported(t));
+  if (!type) { alert("This browser cannot record video. Use Chrome or Edge, or a screen recorder such as OBS."); return; }
+  const ext = type.includes("mp4") ? ".mp4" : ".webm";
+  const name = "ricochet_" + R.names.join("-").replace(/[^A-Za-z0-9_-]+/g, "_") + "_" + R.seed + ext;
+  const chunks = [];
+  let rec;
+  try { rec = new MediaRecorder(cv.captureStream(60), { mimeType: type, videoBitsPerSecond: 16000000 }); }
+  catch (e) { alert("Recording could not start (" + e.message + "). Use a screen recorder such as OBS instead."); return; }
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onerror = e => alert("Recording failed: " + ((e.error && e.error.message) || "unknown error"));
+  rec.onstop = () => {
+    recorder = null; document.getElementById("bRec").textContent = "Record video"; toggle("bRec", false);
+    if (!chunks.length) {
+      alert("Nothing was recorded (the browser produced an empty video). Keep this window visible while " +
+            "recording, try Chrome or Edge, or use a screen recorder such as OBS."); return; }
+    const url = URL.createObjectURL(new Blob(chunks, { type }));
+    const a = document.createElement("a"); a.href = url; a.download = name; a.style.display = "none";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    note("Saved " + name + " (check your Downloads folder)", 8000);
+  };
+  recorder = rec;
+  pos = 0; setPlaying(false); draw();              // always record the whole game from the start
+  rec.start(1000);                                 // deliver data every second, so a long take is never lost
+  recStart = performance.now();
+  document.getElementById("bRec").textContent = "Stop recording"; toggle("bRec", true);
+  setPlaying(true);
+}
+function updateRecBadge() {
+  if (!recorder) return;
+  const s = Math.floor((performance.now() - recStart) / 1000);
+  recBadge("● REC " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") +
+           "  ·  keep this window visible  ·  R to stop", "on");
+}
+
+document.getElementById("bPlay").onclick = () => setPlaying(!playing);
+document.getElementById("bPrev").onclick = () => jump(-1);
+document.getElementById("bNext").onclick = () => jump(1);
+document.getElementById("speed").onchange = e => speed = +e.target.value;
+document.getElementById("seek").oninput = e => { pos = +e.target.value; setPlaying(false); };
+document.getElementById("bThoughts").onclick = () => toggle("bThoughts", thoughts = !thoughts);
+document.getElementById("bSlow").onclick = () => toggle("bSlow", slowmo = !slowmo);
+document.getElementById("bRec").onclick = record;
+document.getElementById("file").onchange = e => e.target.files[0] && loadFile(e.target.files[0]);
+document.addEventListener("keydown", e => {
+  if (!R) return;
+  const k = e.key;
+  if (k === " ") { setPlaying(!playing); e.preventDefault(); }
+  else if (k === "ArrowRight") { pos = Math.min(R.frames.length - 1, Math.floor(pos) + 1); setPlaying(false); }
+  else if (k === "ArrowLeft") { pos = Math.max(0, Math.ceil(pos) - 1); setPlaying(false); }
+  else if (k === "]") jump(1); else if (k === "[") jump(-1);
+  else if (k === "t" || k === "T") toggle("bThoughts", thoughts = !thoughts);
+  else if (k === "s" || k === "S") toggle("bSlow", slowmo = !slowmo);
+  else if (k === "c" || k === "C") document.body.classList.toggle("clean");
+  else if (k === "r" || k === "R") record();
+  else if (k === "Home") { pos = 0; setPlaying(false); }
+  else if ("12345".includes(k)) { const v = [0.25, 0.5, 1, 2, 4]["12345".indexOf(k)]; speed = v; document.getElementById("speed").value = String(v); }
+  document.getElementById("seek").value = pos;
+});
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+
+const embedded = JSON.parse(document.getElementById("replay-data").textContent);
+if (embedded) load(embedded);
+else document.getElementById("drop").textContent = "Drop a replay (.json or .json.gz) here, or use “Open replay”.";
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ricochet Rumble replay</title>
+<style>
+  :root { --bg:#12141c; --panel:#1b1f2b; --ink:#eef0f6; --muted:#9aa3b8; --accent:#ffcc4d; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  #wrap { display:flex; flex-direction:column; height:100%; }
+  #stage { flex:1; display:flex; align-items:center; justify-content:center; min-height:0; position:relative; }
+  canvas { max-width:100%; max-height:100%; aspect-ratio:16/9; background:#12141c; }
+  #bar { display:flex; gap:8px; align-items:center; padding:8px 12px; background:var(--panel); flex-wrap:wrap; }
+  #bar button, #bar select, #bar label.btn { background:#2a3042; color:var(--ink); border:1px solid #3a4258;
+    border-radius:6px; padding:6px 10px; font-size:14px; cursor:pointer; }
+  #bar button:hover { background:#343b52; }
+  #bar button.on { background:#4b5675; border-color:#8090b8; }
+  #seek { flex:1; min-width:200px; }
+  #time { font-variant-numeric: tabular-nums; min-width:120px; color:var(--muted); font-size:14px; }
+  #help { color:var(--muted); font-size:12px; }
+  #drop { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center;
+    color:var(--muted); font-size:20px; pointer-events:none; }
+  body.clean #bar { display:none; }
+  #rec { position:absolute; top:12px; right:12px; display:none; background:rgba(200,30,30,0.92); color:#fff;
+    padding:8px 14px; border-radius:8px; font-size:15px; font-weight:600; z-index:5; pointer-events:none; }
+  #rec.on, #rec.note { display:block; }
+  #rec.note { background:rgba(30,120,60,0.92); }
+  input[type=file] { display:none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage"><canvas id="cv" width="1920" height="1080"></canvas><div id="drop"></div><div id="rec"></div></div>
+  <div id="bar">
+    <button id="bPlay" title="Space">Play</button>
+    <button id="bPrev" title="[">&#9198; event</button>
+    <button id="bNext" title="]">event &#9197;</button>
+    <select id="speed" title="1-5">
+      <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
+      <option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
+    </select>
+    <input id="seek" type="range" min="0" max="0" step="0.01" value="0">
+    <span id="time">0.00 s</span>
+    <button id="bThoughts" class="on" title="T">Thoughts</button>
+    <button id="bSlow" class="on" title="S">Slow-mo kills</button>
+    <button id="bRec" title="R">Record video</button>
+    <label class="btn">Open replay<input id="file" type="file" accept=".json,.gz"></label>
+    <span id="help">Space play &middot; &larr;/&rarr; step &middot; [ ] events &middot; T thoughts &middot; C clean &middot; R record from the start (R again to stop)</span>
+  </div>
+</div>
+<script id="replay-data" type="application/json">{"format":"ricochet-replay-1","game":"Ricochet Rumble","seed":20260027,"players":2,"names":["Claude","Gemini"],"maze":{"w":16,"h":12,"hwalls":[[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],[0,1,0,0,0,0,0,1,1,0,0,1,0,0,0,0],[0,1,1,0,0,0,0,0,0,0,0,0,0,0,1,0],[1,0,0,0,1,0,1,0,0,1,1,0,0,0,0,0],[0,1,0,1,0,0,0,1,1,1,0,0,0,0,1,0],[0,0,1,0,0,1,1,0,1,0,1,0,1,0,0,0],[1,0,0,0,1,0,0,0,0,0,0,1,0,1,1,1],[0,1,1,0,0,0,1,0,0,1,0,0,0,0,1,0],[1,1,0,0,0,0,0,1,0,1,0,0,0,1,0,0],[0,1,0,0,1,1,0,1,1,0,0,0,0,0,0,0],[0,0,1,1,1,1,1,0,0,0,0,0,1,0,1,0],[0,1,0,0,0,0,0,0,1,1,1,0,0,1,1,0],[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]],"vwalls":[[1,0,0,1,0,0,1,0,0,0,1,0,0,0,0,0,1],[1,0,1,0,0,1,0,1,0,1,1,1,0,0,0,1,1],[1,1,0,0,0,0,1,0,0,1,1,0,0,0,0,1,1],[1,0,1,1,0,1,0,0,1,0,0,0,1,1,0,0,1],[1,1,0,0,1,0,0,1,0,0,1,1,0,1,0,0,1],[1,0,0,1,0,0,1,0,0,1,1,0,0,0,1,0,1],[1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,1],[1,0,0,0,0,0,1,0,1,0,0,1,0,1,0,1,1],[1,0,0,0,0,1,0,0,0,0,1,0,1,1,0,1,1],[1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,1],[1,0,1,0,1,0,0,1,1,0,0,0,1,0,0,0,1],[1,0,0,1,0,1,0,0,0,0,0,0,0,1,0,0,1]]},"params":{"TPS":20,"MAX_TICKS":2400,"GRACE_TICKS":40,"TANK_R":0.24,"TANK_SPEED":0.06,"TANK_BACK_SPEED":0.04,"TURN_STEP":6,"BULLET_SPEED":0.18,"BULLET_R":0.04,"BULLET_LIFE":160,"MAX_BULLETS":5,"FIRE_COOLDOWN":5,"WALL_HALF":0.04,"SUBSTEPS":3,"ITEM_FIRST":60,"ITEM_EVERY":120,"ITEM_MAX":2,"ITEM_PICK_R":0.35,"SCATTER_OFFSETS":[-12,-6,0,6,12],"SCATTER_SPEED":0.24,"SCATTER_LIFE":24,"LASER_LENGTH":14.0,"LASER_BOUNCES":4,"MINE_ARM":30,"MINE_LIFE":600,"MINE_TRIGGER":0.4,"MINE_BLAST":0.7},"frames":[{"t":0,"k":[[7.5,0.5,0,1,null],[11.5,5.5,0,1,null]],"b":[],"i":[],"m":[]},{"t":1,"k":[[7.46,0.5,0,1,null],[11.5,5.5,354,1,null]],"b":[],"i":[],"m":[],"n":{"0":{"say":"Hunting"},"1":{"say":"hunt"}}},{"t":2,"k":[[7.42,0.5,0,1,null],[11.5,5.5,348,1,null]],"b":[],"i":[],"m":[]},{"t":3,"k":[[7.38,0.5,0,1,null],[11.5,5.5,342,1,null]],"b":[],"i":[],"m":[]},{"t":4,"k":[[7.34,0.5,0,1,null],[11.5,5.5,336,1,null]],"b":[],"i":[],"m":[]},{"t":5,"k":[[7.3,0.5,0,1,null],[11.552,5.47,330,1,null]],"b":[],"i":[],"m":[]},{"t":6,"k":[[7.26,0.5,0,1,null],[11.601,5.435,324,1,null]],"b":[],"i":[],"m":[]},{"t":7,"k":[[7.22,0.5,0,1,null],[11.645,5.395,318,1,null]],"b":[],"i":[],"m":[]},{"t":8,"k":[[7.18,0.5,0,1,null],[11.685,5.35,312,1,null]],"b":[],"i":[],"m":[]},{"t":9,"k":[[7.14,0.5,0,1,null],[11.721,5.301,306,1,null]],"b":[],"i":[],"m":[]},{"t":10,"k":[[7.1,0.5,0,1,null],[11.751,5.249,300,1,null]],"b":[],"i":[],"m":[]},{"t":11,"k":[[7.06,0.5,0,1,null],[11.775,5.195,294,1,null]],"b":[],"i":[],"m":[]},{"t":12,"k":[[7.02,0.5,0,1,null],[11.775,5.195,288,1,null]],"b":[],"i":[],"m":[]},{"t":13,"k":[[6.98,0.5,0,1,null],[11.775,5.195,282,1,null]],"b":[],"i":[],"m":[]},{"t":14,"k":[[6.98,0.5,6,1,null],[11.775,5.195,276,1,null]],"b":[],"i":[],"m":[]},{"t":15,"k":[[6.98,0.5,12,1,null],[11.775,5.195,270,1,null]],"b":[],"i":[],"m":[]},{"t":16,"k":[[6.98,0.5,18,1,null],[11.769,5.195,264,1,null]],"b":[],"i":[],"m":[]},{"t":17,"k":[[6.98,0.5,24,1,null],[11.756,5.195,258,1,null]],"b":[],"i":[],"m":[]},{"t":18,"k":[[6.98,0.5,30,1,null],[11.738,5.138,252,1,null]],"b":[],"i":[],"m":[]},{"t":19,"k":[[6.98,0.5,36,1,null],[11.719,5.081,252,1,null]],"b":[],"i":[],"m":[]},{"t":20,"k":[[6.98,0.5,42,1,null],[11.701,5.023,252,1,null]],"b":[],"i":[],"m":[]},{"t":21,"k":[[6.98,0.5,48,1,null],[11.688,4.965,258,1,null]],"b":[],"i":[],"m":[]},{"t":22,"k":[[6.98,0.5,54,1,null],[11.682,4.905,264,1,null]],"b":[],"i":[],"m":[]},{"t":23,"k":[[6.98,0.5,60,1,null],[11.676,4.845,264,1,null]],"b":[],"i":[],"m":[]},{"t":24,"k":[[6.98,0.5,66,1,null],[11.669,4.786,264,1,null]],"b":[],"i":[],"m":[]},{"t":25,"k":[[6.98,0.5,72,1,null],[11.663,4.726,264,1,null]],"b":[],"i":[],"m":[]},{"t":26,"k":[[6.98,0.5,78,1,null],[11.657,4.666,264,1,null]],"b":[],"i":[],"m":[]},{"t":27,"k":[[6.98,0.5,84,1,null],[11.65,4.607,264,1,null]],"b":[],"i":[],"m":[]},{"t":28,"k":[[6.98,0.56,90,1,null],[11.644,4.547,264,1,null]],"b":[],"i":[],"m":[]},{"t":29,"k":[[6.974,0.62,96,1,null],[11.638,4.487,264,1,null]],"b":[],"i":[],"m":[]},{"t":30,"k":[[6.961,0.678,102,1,null],[11.632,4.428,264,1,null]],"b":[],"i":[],"m":[]},{"t":31,"k":[[6.943,0.678,108,1,null],[11.625,4.368,264,1,null]],"b":[],"i":[],"m":[]},{"t":32,"k":[[6.918,0.678,114,1,null],[11.619,4.308,264,1,null]],"b":[],"i":[],"m":[]},{"t":33,"k":[[6.894,0.678,114,1,null],[11.613,4.249,264,1,null]],"b":[],"i":[],"m":[]},{"t":34,"k":[[6.869,0.733,114,1,null],[11.607,4.189,264,1,null]],"b":[],"i":[],"m":[]},{"t":35,"k":[[6.845,0.733,114,1,null],[11.6,4.129,264,1,null]],"b":[],"i":[],"m":[]},{"t":36,"k":[[6.821,0.733,114,1,null],[11.588,4.071,258,1,null]],"b":[],"i":[],"m":[]},{"t":37,"k":[[6.796,0.733,114,1,null],[11.582,4.011,264,1,null]],"b":[],"i":[],"m":[]},{"t":38,"k":[[6.772,0.788,114,1,null],[11.569,3.952,258,1,null]],"b":[],"i":[],"m":[]},{"t":39,"k":[[6.753,0.788,108,1,null],[11.551,3.895,252,1,null]],"b":[],"i":[],"m":[],"n":{"1":{"say":"Pre-aiming"}}},{"t":40,"k":[[6.735,0.845,108,1,null],[11.526,3.84,246,1,null]],"b":[],"i":[],"m":[],"n":{"1":{"say":"hunt"}}},{"t":41,"k":[[6.716,0.902,108,1,null],[11.496,3.789,240,1,null]],"b":[],"i":[],"m":[]},{"t":42,"k":[[6.698,0.959,108,1,null],[11.461,3.74,234,1,null]],"b":[],"i":[],"m":[]},{"t":43,"k":[[6.679,1.016,108,1,null],[11.421,3.695,228,1,null]],"b":[],"i":[],"m":[]},{"t":44,"k":[[6.667,1.075,102,1,null],[11.376,3.655,222,1,null]],"b":[],"i":[],"m":[]},{"t":45,"k":[[6.66,1.135,96,1,null],[11.408,3.679,216,1,null]],"b":[[1,11.263,3.573,0,1]],"i":[],"m":[],"e":[{"type":"fire","tank":1,"kind":"bullet"}],"n":{"1":{"say":"Bank shot!","draw":[[[11.41,3.68],[11.26,3.57],[10.97,3.36],[10.68,3.15],[10.39,3.26],[10.1,3.47],[9.81,3.68],[9.52,3.89],[9.22,3.71],[8.93,3.5],[8.64,3.29],[8.35,3.08],[8.06,2.87],[7.77,2.66],[7.48,2.44],[7.19,2.23],[6.89,2.13],[6.75,2.23]]]}}},{"t":46,"k":[[6.654,1.194,96,1,null],[11.441,3.702,216,1,null]],"b":[[1,11.117,3.467,0,1]],"i":[],"m":[],"n":{"1":{"say":"Dodging!"}}},{"t":47,"k":[[6.648,1.254,96,1,null],[11.475,3.722,210,1,null]],"b":[[1,10.972,3.361,0,1]],"i":[],"m":[]},{"t":48,"k":[[6.642,1.314,96,1,null],[11.421,3.698,204,1,null]],"b":[[1,10.826,3.256,0,1]],"i":[],"m":[],"n":{"1":{"say":"hunt"}}},{"t":49,"k":[[6.635,1.373,96,1,null],[11.364,3.679,198,1,null]],"b":[[1,10.68,3.15,0,1]],"i":[],"m":[]},{"t":50,"k":[[6.629,1.433,96,1,null],[11.305,3.667,192,1,null]],"b":[[1,10.535,3.15,0,1]],"i":[],"m":[]},{"t":51,"k":[[6.623,1.493,96,1,null],[11.245,3.661,186,1,null]],"b":[[1,10.389,3.256,0,1]],"i":[],"m":[]},{"t":52,"k":[[6.617,1.552,96,1,null],[11.186,3.654,186,1,null]],"b":[[1,10.243,3.361,0,1]],"i":[],"m":[]},{"t":53,"k":[[6.61,1.612,96,1,null],[11.126,3.648,186,1,null]],"b":[[1,10.098,3.467,0,1]],"i":[],"m":[]},{"t":54,"k":[[6.604,1.672,96,1,null],[11.066,3.642,186,1,null]],"b":[[1,9.952,3.573,0,1]],"i":[],"m":[]},{"t":55,"k":[[6.598,1.731,96,1,null],[11.007,3.635,186,1,null]],"b":[[1,9.807,3.679,0,1]],"i":[],"m":[]},{"t":56,"k":[[6.591,1.791,96,1,null],[10.947,3.629,186,1,null]],"b":[[1,9.661,3.785,0,1]],"i":[],"m":[]},{"t":57,"k":[[6.585,1.851,96,1,null],[10.887,3.623,186,1,null]],"b":[[1,9.515,3.89,0,1]],"i":[],"m":[]},{"t":58,"k":[[6.585,1.851,90,1,null],[10.827,3.623,180,1,null]],"b":[[1,9.37,3.82,0,1]],"i":[],"m":[],"n":{"0":{"say":"Aiming"}}},{"t":59,"k":[[6.585,1.851,84,1,null],[10.768,3.617,186,1,null]],"b":[[1,9.224,3.714,0,1]],"i":[],"m":[]},{"t":60,"k":[[6.585,1.851,78,1,null],[10.708,3.617,180,1,null]],"b":[[1,9.078,3.608,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[],"e":[{"type":"spawn","kind":"mine","x":2.5,"y":7.5}]},{"t":61,"k":[[6.585,1.851,72,1,null],[10.648,3.61,186,1,null]],"b":[[1,8.933,3.502,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":62,"k":[[6.585,1.851,66,1,null],[10.588,3.61,180,1,null]],"b":[[1,8.787,3.397,0,1],[3,6.658,2.015,0,0]],"i":[[2,"mine",2.5,7.5]],"m":[],"e":[{"type":"fire","tank":0,"kind":"bullet"}],"n":{"0":{"say":"Fire 2.6s","draw":[[[6.66,2.02],[6.88,2.51],[7.1,2.84],[7.32,2.34],[7.54,1.85],[7.76,1.36],[7.98,1.25],[8.2,1.74],[8.42,2.23],[8.64,2.73],[8.85,3.22],[9.07,3.71],[9.29,3.6],[9.51,3.11],[9.73,3.55],[9.95,3.77],[10.17,3.28],[10.39,3.39],[10.47,3.55]]]},"1":{"say":"Pre-aiming"}}},{"t":63,"k":[[6.585,1.851,60,1,null],[10.588,3.61,174,1,null]],"b":[[1,8.642,3.291,0,1],[3,6.732,2.18,0,0]],"i":[[2,"mine",2.5,7.5]],"m":[],"n":{"0":{"say":"Aiming"}}},{"t":64,"k":[[6.585,1.851,54,1,null],[10.588,3.61,168,1,null]],"b":[[1,8.496,3.185,0,1],[3,6.805,2.344,0,0]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":65,"k":[[6.585,1.851,48,1,null],[10.588,3.61,162,1,null]],"b":[[1,8.35,3.079,0,1],[3,6.878,2.508,0,0]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":66,"k":[[6.585,1.851,42,1,null],[10.588,3.61,156,1,null]],"b":[[1,8.205,2.973,0,1],[3,6.951,2.673,0,0]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":67,"k":[[6.585,1.851,36,1,null],[10.588,3.61,150,1,null]],"b":[[1,8.059,2.868,0,1],[3,7.024,2.837,0,0],[4,10.432,3.7,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[],"e":[{"type":"fire","tank":1,"kind":"bullet"}],"n":{"1":{"say":"Bank shot!","draw":[[[10.59,3.61],[10.43,3.7],[10.12,3.88],[9.81,3.79],[9.5,3.61],[9.18,3.43],[8.87,3.25],[8.56,3.07],[8.25,2.89],[7.94,2.71],[7.63,2.53],[7.31,2.35],[7.0,2.17],[6.69,1.99]]]}}},{"t":68,"k":[[6.585,1.851,30,1,null],[10.622,3.59,150,1,null]],"b":[[1,7.913,2.762,0,1],[3,7.098,2.837,0,0],[4,10.276,3.79,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[],"n":{"1":{"say":"Dodging!"}}},{"t":69,"k":[[6.585,1.851,24,1,null],[10.622,3.59,150,1,null]],"b":[[1,7.768,2.656,0,1],[3,7.171,2.673,0,0],[4,10.12,3.88,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[],"n":{"1":{"say":"Pre-aiming"}}},{"t":70,"k":[[6.585,1.851,18,1,null],[10.622,3.59,150,1,null]],"b":[[1,7.622,2.55,0,1],[3,7.244,2.508,0,0],[4,9.964,3.88,0,1],[5,6.756,1.906,0,0]],"i":[[2,"mine",2.5,7.5]],"m":[],"e":[{"type":"fire","tank":0,"kind":"bullet"}],"n":{"0":{"say":"Fire 1.6s","draw":[[[6.76,1.91],[6.53,2.07],[6.19,2.24],[6.7,2.41],[7.21,2.57],[7.73,2.74],[8.24,2.91],[8.75,3.07],[9.27,3.24],[9.78,3.41],[10.29,3.57],[10.47,3.63]]]}}},{"t":71,"k":[[6.585,1.851,24,1,null],[10.657,3.57,150,1,null]],"b":[[1,7.477,2.444,0,1],[3,7.317,2.344,0,0],[4,9.808,3.79,0,1],[5,6.87,1.962,0,0]],"i":[[2,"mine",2.5,7.5]],"m":[],"n":{"0":{"say":"Hunting"},"1":{"say":"Dodging!"}}},{"t":72,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.331,2.339,0,1],[3,7.391,2.18,0,0],[4,9.653,3.7,0,1],[6,10.536,3.64,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[],"e":[{"type":"fire","tank":1,"kind":"bullet"},{"type":"kill","victim":0,"by":0,"cause":"bullet"}],"n":{"0":{"say":"Aiming"},"1":{"say":"Dodge shot!","draw":[[[10.69,3.55],[10.54,3.64],[10.22,3.82],[9.91,3.85],[9.6,3.67],[9.29,3.49],[8.98,3.31],[8.67,3.13],[8.35,2.95],[8.04,2.77],[7.73,2.59],[7.42,2.41],[7.11,2.23],[6.79,2.05],[6.64,1.96]]]}}},{"t":73,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.185,2.233,0,1],[3,7.464,2.015,0,0],[4,9.497,3.61,0,1],[6,10.38,3.73,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":74,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.04,2.127,0,1],[3,7.537,1.851,0,0],[4,9.341,3.52,0,1],[6,10.224,3.82,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":75,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.894,2.127,0,1],[3,7.61,1.686,0,0],[4,9.185,3.43,0,1],[6,10.068,3.91,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":76,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.749,2.233,0,1],[3,7.683,1.522,0,0],[4,9.029,3.34,0,1],[6,9.912,3.85,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":77,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.603,2.339,0,1],[3,7.757,1.357,0,0],[4,8.873,3.25,0,1],[6,9.756,3.76,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":78,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.457,2.444,0,1],[3,7.83,1.193,0,0],[4,8.717,3.16,0,1],[6,9.601,3.67,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":79,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.312,2.55,0,1],[3,7.903,1.083,0,0],[4,8.561,3.07,0,1],[6,9.445,3.58,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":80,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.166,2.656,0,1],[3,7.976,1.248,0,0],[4,8.405,2.98,0,1],[6,9.289,3.49,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":81,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.166,2.762,0,1],[3,8.049,1.412,0,0],[4,8.25,2.89,0,1],[6,9.133,3.4,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":82,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.312,2.868,0,1],[3,8.123,1.577,0,0],[4,8.094,2.8,0,1],[6,8.977,3.31,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":83,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.457,2.868,0,1],[3,8.196,1.741,0,0],[4,7.938,2.71,0,1],[6,8.821,3.22,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":84,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.603,2.762,0,1],[3,8.269,1.905,0,0],[4,7.782,2.62,0,1],[6,8.665,3.13,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":85,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.749,2.656,0,1],[3,8.342,2.07,0,0],[4,7.626,2.53,0,1],[6,8.509,3.04,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":86,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,6.894,2.55,0,1],[3,8.415,2.234,0,0],[4,7.47,2.44,0,1],[6,8.354,2.95,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":87,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.04,2.444,0,1],[3,8.489,2.399,0,0],[4,7.314,2.35,0,1],[6,8.198,2.86,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":88,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.185,2.339,0,1],[3,8.562,2.563,0,0],[4,7.158,2.26,0,1],[6,8.042,2.77,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":89,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.331,2.233,0,1],[3,8.635,2.728,0,0],[4,7.003,2.17,0,1],[6,7.886,2.68,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":90,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.477,2.127,0,1],[3,8.708,2.892,0,0],[4,6.847,2.08,0,1],[6,7.73,2.59,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":91,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.622,2.021,0,1],[3,8.782,3.057,0,0],[4,6.691,1.99,0,1],[6,7.574,2.5,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":92,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.768,1.915,0,1],[3,8.855,3.221,0,0],[4,6.535,1.9,0,1],[6,7.418,2.41,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":93,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.913,1.81,0,1],[3,8.928,3.385,0,0],[4,6.379,1.81,0,1],[6,7.262,2.32,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":94,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.059,1.704,0,1],[3,9.001,3.55,0,0],[4,6.223,1.72,0,1],[6,7.106,2.23,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":95,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.205,1.598,0,1],[3,9.074,3.714,0,0],[4,6.067,1.63,0,1],[6,6.951,2.14,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":96,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.35,1.492,0,1],[3,9.148,3.879,0,0],[4,5.911,1.54,0,1],[6,6.795,2.05,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":97,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.496,1.386,0,1],[3,9.221,3.769,0,0],[4,5.755,1.45,0,1],[6,6.639,1.96,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":98,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.642,1.281,0,1],[3,9.294,3.605,0,0],[4,5.6,1.36,0,1],[6,6.483,1.87,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":99,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.787,1.175,0,1],[3,9.367,3.44,0,0],[4,5.444,1.27,0,1],[6,6.327,1.78,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":100,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.884,1.104,0,1],[3,9.44,3.276,0,0],[4,5.288,1.18,0,1],[6,6.171,1.69,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":101,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.739,1.21,0,1],[3,9.514,3.111,0,0],[4,5.132,1.09,0,1],[6,6.015,1.6,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":102,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.593,1.316,0,1],[3,9.587,3.221,0,0],[4,5.236,1.0,0,1],[6,5.859,1.51,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":103,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.447,1.422,0,1],[3,9.66,3.385,0,0],[4,5.392,0.91,0,1],[6,5.703,1.42,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":104,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.302,1.527,0,1],[3,9.733,3.55,0,0],[4,5.548,0.82,0,1],[6,5.548,1.33,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":105,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.156,1.633,0,1],[3,9.807,3.714,0,0],[4,5.703,0.73,0,1],[6,5.392,1.24,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":106,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,8.011,1.739,0,1],[3,9.88,3.879,0,0],[4,5.859,0.64,0,1],[6,5.236,1.15,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":107,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.865,1.845,0,1],[3,9.953,3.769,0,0],[4,5.859,0.55,0,1],[6,5.132,1.06,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":108,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.719,1.951,0,1],[3,10.026,3.605,0,0],[4,5.703,0.46,0,1],[6,5.288,0.97,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":109,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.574,2.056,0,1],[3,10.099,3.44,0,0],[4,5.548,0.37,0,1],[6,5.444,0.88,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":110,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.428,2.162,0,1],[3,10.173,3.276,0,0],[4,5.392,0.28,0,1],[6,5.6,0.79,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":111,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.282,2.268,0,1],[3,10.246,3.111,0,0],[4,5.236,0.19,0,1],[6,5.755,0.7,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]},{"t":112,"k":[[6.585,1.851,18,0,null],[10.692,3.55,150,1,null]],"b":[[1,7.137,2.374,0,1],[3,10.319,3.221,0,0],[4,5.08,0.1,0,1],[6,5.911,0.61,0,1]],"i":[[2,"mine",2.5,7.5]],"m":[]}],"result":{"seed":20260027,"players":2,"names":["Claude","Gemini"],"placement":[2,1],"death_ticks":[72,null],"killers":[0,null],"kills":[0,0],"ticks":112,"timeouts":[0,0],"crashed":[false,false],"max_ms":[6.3,4.4],"avg_ms":[3.91,2.15],"bank_left_ms":[2000.0,2000.0]}}</script>
+<script>
+"use strict";
+const COLORS = ["#ef5b45", "#a46cf5"];
+const DARK = ["#a93524", "#6c3fc0"];
+const ITEM_COLORS = { scatter: "#f59e0b", laser: "#d946ef", mine: "#64748b" };
+const ITEM_LABEL = { scatter: "SCATTER", laser: "LASER", mine: "MINE" };
+const W = 1920, H = 1080, SIDE = 500, PAD = 44;
+
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+let R = null;          // replay
+let geo = null;        // layout
+let pre = null;        // precomputed per-frame info
+let pos = 0;           // playhead in frames (float)
+let playing = false, speed = 1, thoughts = true, slowmo = true;
+let lastT = null, recorder = null;
+
+// ---------------------------------------------------------------- loading
+function load(rep) {
+  R = rep;
+  document.getElementById("drop").textContent = "";
+  const m = R.maze, half = R.params.WALL_HALF;
+  const rects = [];
+  for (let j = 0; j <= m.h; j++) { let i = 0;
+    while (i < m.w) { if (m.hwalls[j][i]) { const s = i; while (i < m.w && m.hwalls[j][i]) i++;
+      rects.push([s - half, j - half, i + half, j + half]); } else i++; } }
+  for (let i = 0; i <= m.w; i++) { let j = 0;
+    while (j < m.h) { if (m.vwalls[j][i]) { const s = j; while (j < m.h && m.vwalls[j][i]) j++;
+      rects.push([i - half, s - half, i + half, j + half]); } else j++; } }
+  const aw = W - SIDE - 2 * PAD, ah = H - 2 * PAD - 40;
+  const cell = Math.floor(Math.min(aw / m.w, ah / m.h));
+  geo = { rects, cell, ox: PAD + (aw - cell * m.w) / 2, oy: PAD + 40 + (ah - cell * m.h) / 2 };
+  // precompute events, speech and drawings
+  const F = R.frames, n = R.players;
+  pre = { kills: [], fires: [], lasers: [], say: [], draw: [], deathFrame: Array(n).fill(null), eventFrames: [] };
+  const curSay = Array(n).fill(null), curDraw = Array(n).fill(null);
+  for (let fi = 0; fi < F.length; fi++) {
+    const f = F[fi];
+    for (const e of (f.e || [])) {
+      if (e.type === "kill") { pre.kills.push({ fi, ...e }); pre.deathFrame[e.victim] = fi; }
+      if (e.type === "fire") { pre.fires.push({ fi, ...e }); if (e.kind === "laser") pre.lasers.push({ fi, owner: e.tank, path: e.path }); }
+      if (e.type === "explode") pre.kills.push({ fi, type: "boom", x: e.x, y: e.y });
+    }
+    if (f.n) for (const k in f.n) {
+      if (f.n[k].say) curSay[k] = { text: f.n[k].say, fi };
+      if (f.n[k].draw) curDraw[k] = { lines: f.n[k].draw, fi };
+    }
+    pre.say.push(curSay.slice());
+    pre.draw.push(curDraw.slice());
+  }
+  pre.eventFrames = [...new Set(pre.kills.filter(k => k.type === "kill").map(k => k.fi))].sort((a, b) => a - b);
+  const seek = document.getElementById("seek");
+  seek.max = F.length - 1; pos = 0;
+  const hp = new URLSearchParams(location.hash.slice(1));
+  if (hp.has("f")) pos = Math.max(0, Math.min(F.length - 1, +hp.get("f")));
+  if (hp.has("clean")) document.body.classList.add("clean");
+  if (hp.has("nothoughts")) toggle("bThoughts", thoughts = false);
+  seek.value = pos;
+  document.title = "Ricochet Rumble: " + R.names.join(" vs ");
+  draw();
+}
+
+async function loadFile(file) {
+  let text;
+  if (file.name.endsWith(".gz")) {
+    const ds = new DecompressionStream("gzip");
+    text = await new Response(file.stream().pipeThrough(ds)).text();
+  } else text = await file.text();
+  load(JSON.parse(text));
+}
+
+// ---------------------------------------------------------------- helpers
+const X = x => geo.ox + x * geo.cell, Y = y => geo.oy + y * geo.cell;
+function lerpAngle(a, b, t) { let d = ((b - a + 540) % 360) - 180; return a + d * t; }
+function fmtTime(fi) { const s = R.frames[Math.min(R.frames.length - 1, Math.max(0, fi))].t / R.params.TPS;
+  return s.toFixed(2) + " s"; }
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function hash(n) { n = (n ^ 61) ^ (n >>> 16); n = n + (n << 3); n = n ^ (n >>> 4); n = Math.imul(n, 0x27d4eb2d); return ((n ^ (n >>> 15)) >>> 0) / 4294967296; }
+
+// ---------------------------------------------------------------- drawing
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#12141c"; ctx.fillRect(0, 0, W, H);
+  if (!R) return;
+  const F = R.frames, i0 = Math.floor(pos), i1 = Math.min(F.length - 1, i0 + 1), t = pos - i0;
+  const f0 = F[i0], f1 = F[i1], c = geo.cell;
+  drawHeader(i0);
+  // floor
+  ctx.fillStyle = "#efe9dc"; rr(X(0) - 10, Y(0) - 10, R.maze.w * c + 20, R.maze.h * c + 20, 14); ctx.fill();
+  ctx.strokeStyle = "rgba(60,50,30,0.07)"; ctx.lineWidth = 1;
+  for (let i = 1; i < R.maze.w; i++) { ctx.beginPath(); ctx.moveTo(X(i), Y(0)); ctx.lineTo(X(i), Y(R.maze.h)); ctx.stroke(); }
+  for (let j = 1; j < R.maze.h; j++) { ctx.beginPath(); ctx.moveTo(X(0), Y(j)); ctx.lineTo(X(R.maze.w), Y(j)); ctx.stroke(); }
+  // items
+  for (const it of f0.i) drawItem(it[1], it[2], it[3], i0);
+  // mines
+  for (const m of f0.m) drawMine(m, i0);
+  // thought drawings (under the tanks)
+  if (thoughts) for (let k = 0; k < R.players; k++) {
+    const d = pre.draw[i0][k];
+    if (d && i0 - d.fi < 24) drawThoughtLines(d.lines, k, 1 - (i0 - d.fi) / 24);
+  }
+  // tanks
+  for (let k = 0; k < R.players; k++) {
+    const a = f0.k[k], b = f1.k[k];
+    if (!a[3]) continue;
+    const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, h = lerpAngle(a[2], b[2], t);
+    drawTank(k, x, y, h, a[4]);
+  }
+  // wrecks
+  for (let k = 0; k < R.players; k++) {
+    const df = pre.deathFrame[k];
+    if (df !== null && i0 >= df) { const a = F[df - 1] ? F[df - 1].k[k] : F[df].k[k]; drawWreck(k, a[0], a[1], a[2]); }
+  }
+  // bullets
+  const next = new Map(f1.b.map(b => [b[0], b]));
+  for (const b of f0.b) {
+    const nb = next.get(b[0]); let x = b[1], y = b[2];
+    if (nb && Math.abs(nb[1] - x) < 0.3 && Math.abs(nb[2] - y) < 0.3) { x += (nb[1] - x) * t; y += (nb[2] - y) * t; }
+    ctx.fillStyle = b[3] ? "#e07a10" : "#20222b";
+    ctx.beginPath(); ctx.arc(X(x), Y(y), Math.max(3, (b[3] ? 0.032 : 0.042) * c), 0, 7); ctx.fill();
+  }
+  // walls
+  ctx.fillStyle = "#2b2f45";
+  for (const r of geo.rects) { rr(X(r[0]), Y(r[1]), (r[2] - r[0]) * c, (r[3] - r[1]) * c, Math.min(5, 0.03 * c)); ctx.fill(); }
+  // lasers
+  for (const L of pre.lasers) {
+    const age = pos - L.fi; if (age < -0.01 || age > 14) continue;
+    const alpha = Math.max(0, 1 - age / 14);
+    ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round";
+    for (const [w, col] of [[0.16, "rgba(217,70,239," + 0.35 * alpha + ")"], [0.05, "rgba(255,240,255," + alpha + ")"]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = w * c; ctx.beginPath();
+      L.path.forEach((p, q) => q ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // explosions
+  for (const k of pre.kills) {
+    const age = pos - k.fi; if (age < 0 || age > 22) continue;
+    let x, y; if (k.type === "boom") { x = k.x; y = k.y; } else { const a = F[Math.max(0, k.fi - 1)].k[k.victim]; x = a[0]; y = a[1]; }
+    drawBlast(x, y, age, k.type === "boom" ? R.params.MINE_BLAST : 0.45, k.fi);
+  }
+  // speech bubbles
+  if (thoughts) for (let k = 0; k < R.players; k++) {
+    const s = pre.say[i0][k]; const a = f0.k[k];
+    if (s && a[3] && i0 - s.fi < 50) drawBubble(k, a[0], a[1], s.text, Math.min(1, (50 - (i0 - s.fi)) / 10));
+  }
+  drawSide(i0);
+  drawEnd(i0);
+}
+
+function drawHeader(fi) {
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#9aa3b8"; ctx.font = "500 22px Segoe UI, system-ui, sans-serif";
+  const mode = R.players === 2 ? "1 v 1" : R.players + "-player free-for-all";
+  ctx.fillText(mode + "  ·  map " + R.seed, PAD, 46);
+  ctx.textAlign = "right"; ctx.fillStyle = "#eef0f6"; ctx.font = "600 30px Segoe UI, system-ui, sans-serif";
+  ctx.fillText(fmtTime(fi), W - SIDE - PAD + 10, 44); ctx.textAlign = "left";
+}
+
+function drawTank(k, x, y, h, item) {
+  const c = geo.cell, px = X(x), py = Y(y);
+  ctx.save(); ctx.translate(px, py);
+  ctx.fillStyle = "rgba(0,0,0,0.16)"; ctx.beginPath(); ctx.ellipse(3, 5, 0.3 * c, 0.27 * c, 0, 0, 7); ctx.fill();
+  ctx.rotate(h * Math.PI / 180);
+  const L = 0.56 * c, Wd = 0.44 * c;
+  ctx.fillStyle = "#30333f"; rr(-L / 2, -Wd / 2, L, Wd * 0.26, 4); ctx.fill(); rr(-L / 2, Wd / 2 - Wd * 0.26, L, Wd * 0.26, 4); ctx.fill();
+  ctx.fillStyle = COLORS[k]; rr(-L * 0.42, -Wd * 0.36, L * 0.84, Wd * 0.72, 6); ctx.fill();
+  ctx.strokeStyle = DARK[k]; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = DARK[k]; rr(0, -0.035 * c, 0.33 * c, 0.07 * c, 3); ctx.fill();
+  ctx.fillStyle = COLORS[k]; ctx.beginPath(); ctx.arc(0, 0, 0.12 * c, 0, 7); ctx.fill();
+  ctx.strokeStyle = DARK[k]; ctx.stroke();
+  if (item) { ctx.fillStyle = ITEM_COLORS[item]; ctx.beginPath(); ctx.arc(0, 0, 0.055 * c, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+function drawWreck(k, x, y, h) {
+  const c = geo.cell; ctx.save(); ctx.translate(X(x), Y(y)); ctx.rotate(h * Math.PI / 180);
+  ctx.globalAlpha = 0.55; ctx.fillStyle = "#3a3d48"; rr(-0.25 * c, -0.19 * c, 0.5 * c, 0.38 * c, 6); ctx.fill();
+  ctx.fillStyle = DARK[k]; ctx.beginPath(); ctx.arc(0, 0, 0.1 * c, 0, 7); ctx.fill(); ctx.restore();
+}
+
+function drawItem(kind, x, y, fi) {
+  const c = geo.cell, s = 0.36 * c, bob = Math.sin(fi / 6) * 0.02 * c;
+  ctx.save(); ctx.translate(X(x), Y(y) + bob);
+  ctx.fillStyle = "rgba(0,0,0,0.14)"; ctx.beginPath(); ctx.ellipse(0, s * 0.62 - bob, s * 0.5, s * 0.14, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = ITEM_COLORS[kind]; rr(-s / 2, -s / 2, s, s, 0.06 * c); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = Math.max(2, 0.02 * c); ctx.lineCap = "round";
+  if (kind === "scatter") { for (const a of [-0.5, 0, 0.5]) { ctx.beginPath(); ctx.moveTo(-s * 0.28, 0);
+      ctx.lineTo(-s * 0.28 + Math.cos(a) * s * 0.55, Math.sin(a) * s * 0.55); ctx.stroke(); } }
+  else if (kind === "laser") { ctx.beginPath(); ctx.moveTo(-s * 0.3, s * 0.25); ctx.lineTo(-s * 0.02, -s * 0.05);
+    ctx.lineTo(s * 0.05, s * 0.12); ctx.lineTo(s * 0.3, -s * 0.25); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.arc(0, 0, s * 0.17, 0, 7); ctx.stroke();
+    for (let q = 0; q < 6; q++) { const a = q * Math.PI / 3; ctx.beginPath(); ctx.moveTo(Math.cos(a) * s * 0.2, Math.sin(a) * s * 0.2);
+      ctx.lineTo(Math.cos(a) * s * 0.32, Math.sin(a) * s * 0.32); ctx.stroke(); } }
+  ctx.restore();
+}
+
+function drawMine(m, fi) {
+  const c = geo.cell, x = X(m[2]), y = Y(m[3]), armed = m[4];
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = "#2b2f3a"; ctx.beginPath(); ctx.arc(0, 0, 0.11 * c, 0, 7); ctx.fill();
+  ctx.strokeStyle = "#2b2f3a"; ctx.lineWidth = 0.025 * c;
+  for (let q = 0; q < 8; q++) { const a = q * Math.PI / 4; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 0.1 * c, Math.sin(a) * 0.1 * c);
+    ctx.lineTo(Math.cos(a) * 0.15 * c, Math.sin(a) * 0.15 * c); ctx.stroke(); }
+  const on = armed ? (Math.floor(fi / 5) % 2 === 0) : true;
+  ctx.fillStyle = armed ? (on ? "#ff3b30" : "#5a1a16") : COLORS[m[1]];
+  ctx.beginPath(); ctx.arc(0, 0, 0.045 * c, 0, 7); ctx.fill();
+  if (armed) { ctx.strokeStyle = "rgba(255,59,48,0.18)"; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.arc(0, 0, R.params.MINE_TRIGGER * c, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  ctx.restore();
+}
+
+function drawBlast(x, y, age, radius, seed) {
+  const c = geo.cell, p = age / 22, px = X(x), py = Y(y);
+  ctx.save();
+  ctx.fillStyle = "rgba(255,200,80," + (0.55 * (1 - p)) + ")";
+  ctx.beginPath(); ctx.arc(px, py, radius * c * (0.5 + p), 0, 7); ctx.fill();
+  ctx.strokeStyle = "rgba(255,120,40," + (1 - p) + ")"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(px, py, radius * c * (0.3 + 1.1 * p), 0, 7); ctx.stroke();
+  ctx.fillStyle = "rgba(40,40,50," + (1 - p) + ")";
+  for (let q = 0; q < 10; q++) { const a = hash(seed * 31 + q) * 6.283, d = (0.2 + hash(seed * 17 + q) * 0.6) * c * p * 1.4;
+    ctx.fillRect(px + Math.cos(a) * d - 4, py + Math.sin(a) * d - 4, 8, 8); }
+  ctx.restore();
+}
+
+function drawThoughtLines(lines, k, alpha) {
+  ctx.save(); ctx.globalAlpha = Math.max(0, alpha) * 0.9; ctx.strokeStyle = COLORS[k];
+  ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.lineJoin = "round";
+  for (const L of lines) { ctx.beginPath(); L.forEach((p, q) => q ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke();
+    const e = L[L.length - 1]; ctx.setLineDash([]); ctx.beginPath(); ctx.arc(X(e[0]), Y(e[1]), 9, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(X(e[0]) - 14, Y(e[1])); ctx.lineTo(X(e[0]) + 14, Y(e[1]));
+    ctx.moveTo(X(e[0]), Y(e[1]) - 14); ctx.lineTo(X(e[0]), Y(e[1]) + 14); ctx.stroke(); ctx.setLineDash([10, 8]); }
+  ctx.restore();
+}
+
+function drawBubble(k, x, y, text, alpha) {
+  const c = geo.cell; ctx.save(); ctx.globalAlpha = Math.max(0, alpha);
+  ctx.font = "600 22px Segoe UI, system-ui, sans-serif";
+  const w = Math.min(420, ctx.measureText(text).width + 28), h = 40;
+  let bx = X(x) - w / 2, by = Y(y) - 0.42 * c - h - 14;
+  bx = Math.max(geo.ox - 20, Math.min(bx, geo.ox + R.maze.w * c + 20 - w));
+  if (by < geo.oy - 30) by = Y(y) + 0.42 * c + 14;
+  ctx.fillStyle = "rgba(255,255,255,0.96)"; ctx.strokeStyle = COLORS[k]; ctx.lineWidth = 3;
+  rr(bx, by, w, h, 12); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#1d2030"; ctx.textBaseline = "middle";
+  let s = text; while (ctx.measureText(s).width > w - 28 && s.length > 3) s = s.slice(0, -2);
+  if (s !== text) s = s.slice(0, -1) + "…";
+  ctx.fillText(s, bx + 14, by + h / 2 + 1); ctx.restore();
+}
+
+function drawSide(fi) {
+  const x0 = W - SIDE, f = R.frames[fi];
+  ctx.fillStyle = "#1b1f2b"; ctx.fillRect(x0, 0, SIDE, H);
+  ctx.fillStyle = "#9aa3b8"; ctx.font = "600 20px Segoe UI, system-ui, sans-serif"; ctx.textBaseline = "middle";
+  ctx.fillText("CONTESTANTS", x0 + 32, 46);
+  const cardH = R.players === 2 ? 300 : R.players === 3 ? 236 : 220;
+  const sayLines = R.players === 2 ? 4 : R.players === 3 ? 2 : 1;
+  for (let k = 0; k < R.players; k++) {
+    const y = 84 + k * (cardH + 20), a = f.k[k], alive = a[3];
+    ctx.fillStyle = "#242a3a"; rr(x0 + 24, y, SIDE - 48, cardH, 16); ctx.fill();
+    ctx.fillStyle = COLORS[k]; rr(x0 + 24, y, 10, cardH, 5); ctx.fill();
+    ctx.globalAlpha = alive ? 1 : 0.45;
+    ctx.fillStyle = "#eef0f6"; ctx.font = "700 32px Segoe UI, system-ui, sans-serif";
+    let name = R.names[k]; while (ctx.measureText(name).width > SIDE - 150 && name.length > 3) name = name.slice(0, -1);
+    ctx.fillText(name, x0 + 56, y + 40);
+    ctx.font = "600 20px Segoe UI, system-ui, sans-serif";
+    let status = "IN PLAY", col = "#7fd99a";
+    if (!alive) { const kill = pre.kills.find(e => e.type === "kill" && e.victim === k && e.fi <= fi);
+      const by = kill && kill.by !== null ? (kill.by === k ? "own " + kill.cause : R.names[kill.by] + "'s " + kill.cause) : "?";
+      status = "OUT · " + by; col = "#ff8a7a"; }
+    ctx.fillStyle = col; ctx.fillText(status, x0 + 56, y + 80);
+    const kills = pre.kills.filter(e => e.type === "kill" && e.by === k && e.victim !== k && e.fi <= fi).length;
+    ctx.fillStyle = "#cfd5e3"; ctx.fillText("Kills " + kills, x0 + 56, y + 116);
+    const own = f.b.filter(b => b[4] === k && !b[3]).length, ammo = R.params.MAX_BULLETS - own;
+    for (let q = 0; q < R.params.MAX_BULLETS; q++) { ctx.fillStyle = q < ammo ? "#eef0f6" : "#3a4258";
+      ctx.beginPath(); ctx.arc(x0 + 180 + q * 22, y + 116, 7, 0, 7); ctx.fill(); }
+    if (a[4] && alive) { ctx.fillStyle = ITEM_COLORS[a[4]]; rr(x0 + 320, y + 100, 130, 32, 8); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = "700 16px Segoe UI, system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(ITEM_LABEL[a[4]], x0 + 385, y + 117); ctx.textAlign = "left"; }
+    const s = pre.say[fi][k];
+    if (s) { ctx.fillStyle = "#e6e9f2"; ctx.font = "italic 500 22px Segoe UI, system-ui, sans-serif";
+      wrap("“" + s.text + "”", x0 + 56, y + 158, SIDE - 110, 30, sayLines); }
+    ctx.globalAlpha = 1;
+  }
+}
+
+function wrap(text, x, y, maxW, lh, maxLines) {
+  const words = text.split(" "); let line = "", n = 0;
+  for (const w of words) { const t = line ? line + " " + w : w;
+    if (ctx.measureText(t).width > maxW && line) { ctx.fillText(line, x, y + n * lh); n++; line = w; if (n >= maxLines) return; }
+    else line = t; }
+  if (line && n < maxLines) ctx.fillText(line, x, y + n * lh);
+}
+
+function drawEnd(fi) {
+  if (fi < R.frames.length - 1) return;
+  const p = R.result.placement, best = Math.min(...p), win = p.map((v, k) => v === best ? k : -1).filter(k => k >= 0);
+  const text = win.length === 1 ? R.names[win[0]] + " WINS" : "DRAW";
+  const col = win.length === 1 ? COLORS[win[0]] : "#ffcc4d";
+  const cx = geo.ox + R.maze.w * geo.cell / 2, cy = geo.oy + R.maze.h * geo.cell / 2;
+  ctx.save(); ctx.font = "900 84px Segoe UI, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const w = ctx.measureText(text).width + 90;
+  ctx.fillStyle = "#12141c"; rr(cx - w / 2, cy - 70, w, 140, 24); ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.stroke(); ctx.fillStyle = col; ctx.fillText(text, cx, cy + 4); ctx.restore();
+}
+
+// ---------------------------------------------------------------- playback
+function nearKill(p) { for (const fi of pre.eventFrames) if (fi - p > -6 && fi - p < 14) return true; return false; }
+function tick(now) {
+  if (playing && R) {
+    if (lastT !== null) {
+      const dt = (now - lastT) / 1000;
+      const sp = speed * (slowmo && nearKill(pos) ? 0.3 : 1);
+      pos = Math.min(R.frames.length - 1, pos + dt * R.params.TPS * sp);
+      if (pos >= R.frames.length - 1) { setPlaying(false);
+        if (recorder) { const r = recorder; setTimeout(() => { if (r.state !== "inactive") r.stop(); }, 2500); } }
+    }
+    lastT = now;
+    document.getElementById("seek").value = pos;
+  }
+  if (R) { draw(); document.getElementById("time").textContent = fmtTime(Math.floor(pos)) + "  (tick " + R.frames[Math.floor(pos)].t + ")"; }
+  updateRecBadge();
+  requestAnimationFrame(tick);
+}
+function setPlaying(v) {
+  playing = v; lastT = null;
+  if (v && R && pos >= R.frames.length - 1) pos = 0;
+  document.getElementById("bPlay").textContent = v ? "Pause" : "Play";
+}
+function jump(dir) {
+  if (!R) return; const p = Math.floor(pos);
+  const list = pre.eventFrames.map(f => Math.max(0, f - 20));
+  const target = dir > 0 ? list.find(f => f > p) : [...list].reverse().find(f => f < p - 1);
+  if (target !== undefined) { pos = target; setPlaying(false); document.getElementById("seek").value = pos; }
+}
+function toggle(id, v) { document.getElementById(id).classList.toggle("on", v); }
+
+let recStart = 0, noteTimer = null;
+function recBadge(text, kind) {
+  const el = document.getElementById("rec");
+  el.className = kind || ""; el.textContent = text || "";
+}
+function note(text, ms) {
+  recBadge(text, "note"); clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { if (!recorder) recBadge(""); }, ms || 6000);
+}
+function record() {
+  if (!R) return;
+  if (recorder) { if (recorder.state !== "inactive") recorder.stop(); return; }
+  if (!window.MediaRecorder || !cv.captureStream) {
+    alert("This browser cannot record video. Open the page in Chrome or Edge, or use a screen recorder such as OBS."); return; }
+  // WebM first: some Chrome/Edge builds claim MP4 support but record 0 bytes.
+  const types = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4;codecs=avc1", "video/mp4"];
+  const type = types.find(t => MediaRecorder.isTypeSupported(t));
+  if (!type) { alert("This browser cannot record video. Use Chrome or Edge, or a screen recorder such as OBS."); return; }
+  const ext = type.includes("mp4") ? ".mp4" : ".webm";
+  const name = "ricochet_" + R.names.join("-").replace(/[^A-Za-z0-9_-]+/g, "_") + "_" + R.seed + ext;
+  const chunks = [];
+  let rec;
+  try { rec = new MediaRecorder(cv.captureStream(60), { mimeType: type, videoBitsPerSecond: 16000000 }); }
+  catch (e) { alert("Recording could not start (" + e.message + "). Use a screen recorder such as OBS instead."); return; }
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onerror = e => alert("Recording failed: " + ((e.error && e.error.message) || "unknown error"));
+  rec.onstop = () => {
+    recorder = null; document.getElementById("bRec").textContent = "Record video"; toggle("bRec", false);
+    if (!chunks.length) {
+      alert("Nothing was recorded (the browser produced an empty video). Keep this window visible while " +
+            "recording, try Chrome or Edge, or use a screen recorder such as OBS."); return; }
+    const url = URL.createObjectURL(new Blob(chunks, { type }));
+    const a = document.createElement("a"); a.href = url; a.download = name; a.style.display = "none";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    note("Saved " + name + " (check your Downloads folder)", 8000);
+  };
+  recorder = rec;
+  pos = 0; setPlaying(false); draw();              // always record the whole game from the start
+  rec.start(1000);                                 // deliver data every second, so a long take is never lost
+  recStart = performance.now();
+  document.getElementById("bRec").textContent = "Stop recording"; toggle("bRec", true);
+  setPlaying(true);
+}
+function updateRecBadge() {
+  if (!recorder) return;
+  const s = Math.floor((performance.now() - recStart) / 1000);
+  recBadge("● REC " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") +
+           "  ·  keep this window visible  ·  R to stop", "on");
+}
+
+document.getElementById("bPlay").onclick = () => setPlaying(!playing);
+document.getElementById("bPrev").onclick = () => jump(-1);
+document.getElementById("bNext").onclick = () => jump(1);
+document.getElementById("speed").onchange = e => speed = +e.target.value;
+document.getElementById("seek").oninput = e => { pos = +e.target.value; setPlaying(false); };
+document.getElementById("bThoughts").onclick = () => toggle("bThoughts", thoughts = !thoughts);
+document.getElementById("bSlow").onclick = () => toggle("bSlow", slowmo = !slowmo);
+document.getElementById("bRec").onclick = record;
+document.getElementById("file").onchange = e => e.target.files[0] && loadFile(e.target.files[0]);
+document.addEventListener("keydown", e => {
+  if (!R) return;
+  const k = e.key;
+  if (k === " ") { setPlaying(!playing); e.preventDefault(); }
+  else if (k === "ArrowRight") { pos = Math.min(R.frames.length - 1, Math.floor(pos) + 1); setPlaying(false); }
+  else if (k === "ArrowLeft") { pos = Math.max(0, Math.ceil(pos) - 1); setPlaying(false); }
+  else if (k === "]") jump(1); else if (k === "[") jump(-1);
+  else if (k === "t" || k === "T") toggle("bThoughts", thoughts = !thoughts);
+  else if (k === "s" || k === "S") toggle("bSlow", slowmo = !slowmo);
+  else if (k === "c" || k === "C") document.body.classList.toggle("clean");
+  else if (k === "r" || k === "R") record();
+  else if (k === "Home") { pos = 0; setPlaying(false); }
+  else if ("12345".includes(k)) { const v = [0.25, 0.5, 1, 2, 4]["12345".indexOf(k)]; speed = v; document.getElementById("speed").value = String(v); }
+  document.getElementById("seek").value = pos;
+});
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+
+const embedded = JSON.parse(document.getElementById("replay-data").textContent);
+if (embedded) load(embedded);
+else document.getElementById("drop").textContent = "Drop a replay (.json or .json.gz) here, or use “Open replay”.";
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
